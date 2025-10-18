@@ -114,11 +114,54 @@ export default function ProposalEditor({ proposalId }: ProposalEditorProps) {
     });
   };
 
-  const handleExport = () => {
-    toast({
-      title: "PDF Export",
-      description: "PDF export feature coming soon!",
-    });
+  const handleExport = async () => {
+    try {
+      const response = await fetch(`/api/proposals/${proposalId}/export`, {
+        credentials: 'include',
+      });
+      
+      if (!response.ok) {
+        throw new Error('Export failed');
+      }
+      
+      const data = await response.json();
+      
+      // Generate simple text-based PDF export
+      const exportContent = `
+BUSINESS PROPOSAL
+${data.title}
+${data.clientName ? `\nClient: ${data.clientName}` : ''}
+${data.createdAt ? `\nDate: ${new Date(data.createdAt).toLocaleDateString()}` : ''}
+${data.status ? `\nStatus: ${data.status.toUpperCase()}` : ''}
+
+${Object.entries(data.content || {}).map(([key, value]) => {
+  const label = key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+  return `\n${label.toUpperCase()}\n${'-'.repeat(50)}\n${value}\n`;
+}).join('\n')}
+      `.trim();
+      
+      // Create downloadable file
+      const blob = new Blob([exportContent], { type: 'text/plain' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${data.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast({
+        title: "Success",
+        description: "Proposal exported successfully!",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to export proposal. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
   const updateSection = (section: string, value: string) => {

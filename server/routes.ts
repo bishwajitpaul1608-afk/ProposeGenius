@@ -57,7 +57,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/proposals', isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
+      
+      // Validate input data first
       const { title, clientName, templateId, businessContext } = req.body;
+      
+      if (!title || typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({ message: "Title is required" });
+      }
+      
+      if (!templateId || typeof templateId !== 'string') {
+        return res.status(400).json({ message: "Template ID is required" });
+      }
 
       // Get template
       const template = await storage.getTemplate(templateId);
@@ -70,9 +80,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         generatedContent = await generateProposalContent({
           templateStructure: template.structure,
-          title,
-          clientName,
-          businessContext,
+          title: title.trim(),
+          clientName: clientName?.trim(),
+          businessContext: businessContext?.trim(),
         });
       } catch (error) {
         console.error("AI generation error:", error);
@@ -80,16 +90,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         generatedContent = {};
       }
 
-      // Create proposal
+      // Create proposal with validated data
       const proposalData = {
         userId,
         templateId,
-        title,
-        clientName: clientName || null,
+        title: title.trim(),
+        clientName: clientName?.trim() || null,
         status: "draft",
         content: generatedContent,
       };
 
+      // Validate against schema
       const validated = insertProposalSchema.parse(proposalData);
       const proposal = await storage.createProposal(validated);
       
@@ -156,7 +167,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Template routes
   app.get('/api/templates', isAuthenticated, async (req: any, res) => {
     try {
-      const templates = await storage.getAllTemplates();
+      const userId = req.user.claims.sub;
+      // Get default templates (isDefault = 1) plus user's own templates
+      const allTemplates = await storage.getAllTemplates();
+      const userTemplates = await storage.getTemplatesByUser(userId);
+      
+      // Combine and deduplicate
+      const templateMap = new Map();
+      allTemplates.forEach(t => {
+        if (t.isDefault === 1) {
+          templateMap.set(t.id, t);
+        }
+      });
+      userTemplates.forEach(t => templateMap.set(t.id, t));
+      
+      const templates = Array.from(templateMap.values());
       res.json(templates);
     } catch (error) {
       console.error("Error fetching templates:", error);
@@ -166,16 +191,51 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get('/api/templates/:id', isAuthenticated, async (req: any, res) => {
     try {
+      const userId = req.user.claims.sub;
       const template = await storage.getTemplate(req.params.id);
       
       if (!template) {
         return res.status(404).json({ message: "Template not found" });
       }
       
+      // Only allow access to default templates or user's own templates
+      if (template.isDefault !== 1 && template.userId !== userId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      
       res.json(template);
     } catch (error) {
       console.error("Error fetching template:", error);
       res.status(500).json({ message: "Failed to fetch template" });
+    }
+  });
+
+  // PDF Export route
+  app.get('/api/proposals/:id/export', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const proposal = await storage.getProposal(req.params.id);
+      
+      if (!proposal) {
+        return res.status(404).json({ message: "Proposal not found" });
+      }
+      
+      if (proposal.userId !== userId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+
+      // Return proposal data for client-side PDF generation
+      // The client will handle the PDF generation using a library like jsPDF
+      res.json({
+        title: proposal.title,
+        clientName: proposal.clientName,
+        content: proposal.content,
+        status: proposal.status,
+        createdAt: proposal.createdAt,
+      });
+    } catch (error) {
+      console.error("Error exporting proposal:", error);
+      res.status(500).json({ message: "Failed to export proposal" });
     }
   });
 

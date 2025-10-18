@@ -41,7 +41,7 @@ function Router() {
   );
 }
 
-export default function App() {
+function AppContent() {
   const { isAuthenticated, isLoading } = useAuth();
 
   // Custom sidebar width for better content display
@@ -50,32 +50,40 @@ export default function App() {
     "--sidebar-width-icon": "3rem",
   };
 
+  if (isLoading || !isAuthenticated) {
+    return (
+      <>
+        <Router />
+        <Toaster />
+      </>
+    );
+  }
+
+  return (
+    <SidebarProvider style={style as React.CSSProperties}>
+      <div className="flex h-screen w-full">
+        <AppSidebar />
+        <div className="flex flex-1 flex-col">
+          <header className="flex items-center justify-between border-b p-4">
+            <SidebarTrigger data-testid="button-sidebar-toggle" />
+            <ThemeToggle />
+          </header>
+          <main className="flex-1 overflow-auto p-6">
+            <Router />
+          </main>
+        </div>
+      </div>
+      <Toaster />
+    </SidebarProvider>
+  );
+}
+
+export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
-          {isLoading || !isAuthenticated ? (
-            <>
-              <Router />
-              <Toaster />
-            </>
-          ) : (
-            <SidebarProvider style={style as React.CSSProperties}>
-              <div className="flex h-screen w-full">
-                <AppSidebar />
-                <div className="flex flex-1 flex-col">
-                  <header className="flex items-center justify-between border-b p-4">
-                    <SidebarTrigger data-testid="button-sidebar-toggle" />
-                    <ThemeToggle />
-                  </header>
-                  <main className="flex-1 overflow-auto p-6">
-                    <Router />
-                  </main>
-                </div>
-              </div>
-              <Toaster />
-            </SidebarProvider>
-          )}
+          <AppContent />
         </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>
